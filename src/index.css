@@ -1,0 +1,141 @@
+@import "tailwindcss";
+
+@theme {
+  --font-display: "Anton", Impact, "Arial Narrow", sans-serif;
+  --font-sans: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@layer base {
+  html,
+  body,
+  #root {
+    min-height: 100%;
+    font-family: var(--font-sans);
+  }
+}
+
+/* Iconic GTA VI title lockup treatment */
+.gta-wordmark {
+  font-family: var(--font-display);
+  letter-spacing: 0.03em;
+  line-height: 0.92;
+  color: #ffffff;
+  -webkit-text-stroke: 2px #140c1f;
+  paint-order: stroke fill;
+  text-shadow:
+    0 5px 0 #140c1f,
+    0 14px 32px rgba(13, 9, 20, 0.72);
+}
+
+@media (min-width: 768px) {
+  .gta-wordmark {
+    -webkit-text-stroke: 3.5px #140c1f;
+    text-shadow:
+      0 7px 0 #140c1f,
+      0 18px 40px rgba(13, 9, 20, 0.78);
+  }
+}
+
+.gta-roman-vi {
+  font-family: var(--font-display);
+  line-height: 0.82;
+  background: linear-gradient(180deg, #ffe08a 0%, #ff8c69 36%, #ff4f9a 70%, #9b5cff 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 6px 0 rgba(20, 12, 31, 0.95)) drop-shadow(0 16px 36px rgba(255, 79, 154, 0.35));
+}
+
+.gta-stamp-gold {
+  font-family: var(--font-display);
+  letter-spacing: 0.04em;
+  background: linear-gradient(180deg, #fff3c4 0%, #ffc966 48%, #f08c3a 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 4px 0 #140c1f) drop-shadow(0 12px 28px rgba(0, 0, 0, 0.7));
+}
+
+.gta-stamp-penalty {
+  font-family: var(--font-display);
+  letter-spacing: 0.06em;
+  background: linear-gradient(180deg, #ffd6e0 0%, #ff5c8a 52%, #dc264f 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  filter: drop-shadow(0 5px 0 #140c1f) drop-shadow(0 14px 36px rgba(220, 38, 79, 0.55));
+}
+
+/* Smooth hotspot pulse without status-dot clutter */
+@keyframes hotspot-ring {
+  0% {
+    transform: scale(1);
+    opacity: 0.7;
+  }
+  70% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.48);
+    opacity: 0;
+  }
+}
+
+.animate-hotspot-ring {
+  animation: hotspot-ring 2.2s cubic-bezier(0.16, 1, 0.3, 1) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .animate-hotspot-ring {
+    animation: none;
+    opacity: 0;
+  }
+}
+
+/* Crisp full-page A4 landscape diploma output when printing from browser */
+@page {
+  size: A4 landscape;
+  margin: 8mm;
+}
+
+@media print {
+  html,
+  body,
+  #root {
+    background: #ffffff !important;
+    color: #1b112d !important;
+    margin: 0 !important;
+    padding: 0 !important;
+    min-height: auto !important;
+    -webkit-print-color-adjust: exact !important;
+    print-color-adjust: exact !important;
+  }
+
+  .diploma-modal-backdrop {
+    position: static !important;
+    inset: auto !important;
+    background: #ffffff !important;
+    backdrop-filter: none !important;
+    padding: 0 !important;
+    display: block !important;
+    overflow: visible !important;
+  }
+
+  .diploma-modal-shell {
+    max-width: none !important;
+    width: 100% !important;
+    border: none !important;
+    border-radius: 0 !important;
+    box-shadow: none !important;
+    background: #ffffff !important;
+  }
+
+  .diploma-print-sheet {
+    width: 100% !important;
+    box-shadow: none !important;
+    break-inside: avoid;
+    page-break-inside: avoid;
+  }
+}

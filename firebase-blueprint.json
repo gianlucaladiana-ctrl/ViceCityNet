@@ -1,0 +1,128 @@
+{
+  "entities": {
+    "EscapeRoom": {
+      "title": "EscapeRoom",
+      "description": "Custom Escape Room edition published by a teacher and playable via direct link using its document ID. Contains no PII.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the teacher who owns this edition."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display title on the Vice City Net VI title screen."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 160,
+          "description": "Class label or subtitle shown beneath the display title."
+        },
+        "penaltySeconds": {
+          "type": "integer",
+          "description": "Lockout duration in seconds applied on each wrong answer (5 to 180, default 30)."
+        },
+        "allowStudySheet": {
+          "type": "boolean",
+          "description": "Whether students can open the quick networking glossary modal while playing."
+        },
+        "customHeroImageUrl": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 200000,
+          "description": "Legacy inline opening slide cover data URL (new uploads are stored in the backgrounds subcollection)."
+        },
+        "rooms": {
+          "type": "array",
+          "description": "Ordered list of 1 to 16 stages, each containing 1 to 8 challenges, hotspot coordinates, optional stage header overlay coordinates (headerX/headerY 0-100), preset imageKey, and an optional legacy inline customImageUrl."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the edition was created (immutable)."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the edition was last updated."
+        }
+      },
+      "required": [
+        "ownerId",
+        "title",
+        "subtitle",
+        "penaltySeconds",
+        "allowStudySheet",
+        "rooms",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "StageBackground": {
+      "title": "StageBackground",
+      "description": "Dedicated optimized HD background image document for either the opening cover ('hero') or an individual stage ID, allowing all 14 stages to be customized permanently without hitting the 1 MB parent document cap.",
+      "type": "object",
+      "properties": {
+        "ownerId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the teacher or admin who owns this background slot."
+        },
+        "imageUrl": {
+          "type": "string",
+          "minLength": 24,
+          "maxLength": 650000,
+          "description": "Optimized base64 WebP, JPEG, or PNG data URL replacing the stage or cover background."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the last background replacement."
+        }
+      },
+      "required": ["ownerId", "imageUrl", "updatedAt"]
+    },
+    "AdminRecord": {
+      "title": "AdminRecord",
+      "description": "Read-only marker document granting administrative access to a verified UID.",
+      "type": "object",
+      "properties": {
+        "active": {
+          "type": "boolean",
+          "description": "Indicates the admin account is active."
+        }
+      },
+      "required": ["active"]
+    }
+  },
+  "firestore": {
+    "/escapeRooms/{roomSetId}": {
+      "schema": { "$ref": "#/entities/EscapeRoom" },
+      "description": "Teacher-owned computer networks Escape Room editions accessible publicly only via direct document get by share link ID."
+    },
+    "/escapeRooms/{roomSetId}/backgrounds/{slotId}": {
+      "schema": { "$ref": "#/entities/StageBackground" },
+      "description": "Per-stage (and cover) background image overrides scoped to a specific teacher edition."
+    },
+    "/stageBackgrounds/{slotId}": {
+      "schema": { "$ref": "#/entities/StageBackground" },
+      "description": "Admin-managed global default background image overrides for the opening cover and each of the 14 stages."
+    },
+    "/globalDefaults/{configId}": {
+      "schema": { "$ref": "#/entities/EscapeRoom" },
+      "description": "Admin-managed definitive app configuration ('main') overriding repository defaults for questions, hotspot coordinates, and settings."
+    },
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminRecord" },
+      "description": "Trusted administrator lookup documents (no client writes permitted)."
+    }
+  }
+}

@@ -1,0 +1,8 @@
+{
+  "name": "Vice Net VI — Escape Room Reti",
+  "description": "Escape room interattiva in stile GTA VI sulle Reti di calcolatori per l'ITET de Viti de Marco (Triggiano - Valenzano), con area docente e link condivisibile.",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

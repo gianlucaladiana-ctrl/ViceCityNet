@@ -1,0 +1,279 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isValidDocId(id) {
+      return id is string && id.size() >= 4 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidSlotId(id) {
+      return id is string && id.size() >= 2 && id.size() <= 64 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidUid(uid) {
+      return uid is string && uid.size() >= 1 && uid.size() <= 128 && uid.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isValidAdminId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function isAdmin() {
+      return isVerified() && (
+        request.auth.token.email == 'gladian@hotmail.it' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
+    function getEscapeRoom(roomSetId) {
+      return get(/databases/$(database)/documents/escapeRooms/$(roomSetId));
+    }
+
+    function isValidCustomImage(url) {
+      return url is string
+        && url.size() <= 200000
+        && (
+          url == ''
+          || (
+            url.size() >= 24
+            && (
+              url[0:22] == 'data:image/png;base64,'
+              || url[0:23] == 'data:image/jpeg;base64,'
+              || url[0:23] == 'data:image/webp;base64,'
+            )
+          )
+        );
+    }
+
+    function isValidBackgroundDataUrl(url) {
+      return url is string
+        && url.size() >= 24
+        && url.size() <= 650000
+        && (
+          url[0:22] == 'data:image/png;base64,'
+          || url[0:23] == 'data:image/jpeg;base64,'
+          || url[0:23] == 'data:image/webp;base64,'
+        );
+    }
+
+    function isValidStageBackground(data) {
+      return data is map
+        && data.keys().hasAll(['ownerId', 'imageUrl', 'updatedAt'])
+        && data.keys().hasOnly(['ownerId', 'imageUrl', 'updatedAt'])
+        && isValidUid(data.ownerId)
+        && isValidBackgroundDataUrl(data.imageUrl)
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChallenge(ch) {
+      return ch is map
+        && ch.keys().hasAll([
+          'id', 'label', 'type', 'question', 'options',
+          'correctIndex', 'acceptedAnswers', 'hint', 'explanation', 'x', 'y'
+        ])
+        && ch.keys().hasOnly([
+          'id', 'label', 'type', 'question', 'options',
+          'correctIndex', 'acceptedAnswers', 'hint', 'explanation', 'x', 'y'
+        ])
+        && ch.id is string && ch.id.size() >= 2 && ch.id.size() <= 64 && ch.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && ch.label is string && ch.label.size() >= 1 && ch.label.size() <= 60
+        && ch.type in ['choice', 'text']
+        && ch.question is string && ch.question.size() >= 1 && ch.question.size() <= 450
+        && ch.options is list && ch.options.size() == 4
+        && ch.options[0] is string && ch.options[0].size() <= 220
+        && ch.options[1] is string && ch.options[1].size() <= 220
+        && ch.options[2] is string && ch.options[2].size() <= 220
+        && ch.options[3] is string && ch.options[3].size() <= 220
+        && ch.correctIndex is int && ch.correctIndex >= 0 && ch.correctIndex <= 3
+        && ch.acceptedAnswers is list && ch.acceptedAnswers.size() <= 6
+        && (ch.acceptedAnswers.size() == 0 || (ch.acceptedAnswers[0] is string && ch.acceptedAnswers[0].size() <= 80))
+        && ch.hint is string && ch.hint.size() <= 350
+        && ch.explanation is string && ch.explanation.size() <= 450
+        && ch.x is int && ch.x >= 0 && ch.x <= 100
+        && ch.y is int && ch.y >= 0 && ch.y <= 100;
+    }
+
+    function isValidRoom(room) {
+      return room is map
+        && room.keys().hasAll(['id', 'title', 'location', 'topic', 'intro', 'imageKey', 'challenges'])
+        && room.keys().hasOnly([
+          'id', 'title', 'location', 'topic', 'intro', 'imageKey', 'customImageUrl', 'headerX', 'headerY', 'challenges'
+        ])
+        && room.id is string && room.id.size() >= 2 && room.id.size() <= 64 && room.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && room.title is string && room.title.size() >= 1 && room.title.size() <= 80
+        && room.location is string && room.location.size() >= 1 && room.location.size() <= 80
+        && room.topic is string && room.topic.size() >= 1 && room.topic.size() <= 80
+        && room.intro is string && room.intro.size() <= 500
+        && room.imageKey in [
+          'city_highway', 'duo_highway_overpass', 'server_datacenter', 'duo_fiber_tower',
+          'palms_apartments', 'duo_apt_vestibule', 'hotel_lobby', 'duo_intercom_gate',
+          'skyline_garage', 'duo_security_booth', 'duo_concierge_desk', 'penthouse_exit',
+          'addressing', 'paradigms', 'devices', 'protocols', 'finale'
+        ]
+        && (!('customImageUrl' in room) || isValidCustomImage(room.customImageUrl))
+        && (!('headerX' in room) || (room.headerX is int && room.headerX >= 0 && room.headerX <= 100))
+        && (!('headerY' in room) || (room.headerY is int && room.headerY >= 0 && room.headerY <= 100))
+        && room.challenges is list && room.challenges.size() >= 1 && room.challenges.size() <= 8
+        && isValidChallenge(room.challenges[0]);
+    }
+
+    function isValidEscapeRoom(data) {
+      return data is map
+        && data.keys().hasAll([
+          'ownerId', 'title', 'subtitle', 'penaltySeconds',
+          'allowStudySheet', 'rooms', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'ownerId', 'title', 'subtitle', 'penaltySeconds',
+          'allowStudySheet', 'customHeroImageUrl', 'rooms', 'createdAt', 'updatedAt'
+        ])
+        && isValidUid(data.ownerId)
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 100
+        && data.subtitle is string && data.subtitle.size() <= 160
+        && data.penaltySeconds is int && data.penaltySeconds >= 5 && data.penaltySeconds <= 180
+        && data.allowStudySheet is bool
+        && (!('customHeroImageUrl' in data) || isValidCustomImage(data.customHeroImageUrl))
+        && data.rooms is list && data.rooms.size() >= 1 && data.rooms.size() <= 16
+        && isValidRoom(data.rooms[0])
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    match /escapeRooms/{roomSetId} {
+      // Students open a published edition by exact unguessable session link ID (no PII stored).
+      allow get: if isValidDocId(roomSetId);
+
+      // Only verified owners (or verified admins) can list their own editions.
+      allow list: if isVerified() && (existing().ownerId == request.auth.uid || isAdmin());
+
+      // Verified teachers create editions bound strictly to their own UID and server timestamps.
+      allow create: if isVerified()
+        && isValidDocId(roomSetId)
+        && isValidEscapeRoom(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      // Action-based update: validation wraps the entire block; ownerId and createdAt stay immutable.
+      allow update: if isVerified()
+        && isValidDocId(roomSetId)
+        && isValidEscapeRoom(incoming())
+        && (existing().ownerId == request.auth.uid || isAdmin())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'penaltySeconds', 'allowStudySheet', 'customHeroImageUrl', 'rooms', 'updatedAt'
+        ]);
+
+      allow delete: if isVerified()
+        && isValidDocId(roomSetId)
+        && (existing().ownerId == request.auth.uid || isAdmin());
+
+      match /backgrounds/{slotId} {
+        // Point-get only by known session ID and stage slot ID; no PII stored.
+        allow get: if isValidDocId(roomSetId) && isValidSlotId(slotId);
+
+        // Master Gate: list/write/delete require ownership of the parent edition or verified admin status.
+        allow list: if isVerified()
+          && isValidDocId(roomSetId)
+          && (getEscapeRoom(roomSetId).data.ownerId == request.auth.uid || isAdmin());
+
+        allow create: if isVerified()
+          && isValidDocId(roomSetId)
+          && isValidSlotId(slotId)
+          && isValidStageBackground(incoming())
+          && (getEscapeRoom(roomSetId).data.ownerId == request.auth.uid || isAdmin())
+          && incoming().ownerId == getEscapeRoom(roomSetId).data.ownerId
+          && incoming().updatedAt == request.time;
+
+        allow update: if isVerified()
+          && isValidDocId(roomSetId)
+          && isValidSlotId(slotId)
+          && isValidStageBackground(incoming())
+          && (getEscapeRoom(roomSetId).data.ownerId == request.auth.uid || isAdmin())
+          && incoming().ownerId == existing().ownerId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'updatedAt']);
+
+        allow delete: if isVerified()
+          && isValidDocId(roomSetId)
+          && isValidSlotId(slotId)
+          && (getEscapeRoom(roomSetId).data.ownerId == request.auth.uid || isAdmin());
+      }
+    }
+
+    match /stageBackgrounds/{slotId} {
+      // Admin-managed permanent default background replacements for cover and the 14 stages (point-get only).
+      allow get: if isValidSlotId(slotId);
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && isValidSlotId(slotId)
+        && isValidStageBackground(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && isValidSlotId(slotId)
+        && isValidStageBackground(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['imageUrl', 'updatedAt']);
+
+      allow delete: if isAdmin() && isValidSlotId(slotId);
+    }
+
+    match /globalDefaults/{configId} {
+      // Definitive admin-managed app configuration overriding repository defaults (read via point-get by 'main').
+      allow get: if configId == 'main';
+
+      allow list: if isAdmin();
+
+      allow create: if isAdmin()
+        && configId == 'main'
+        && isValidEscapeRoom(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isAdmin()
+        && configId == 'main'
+        && isValidEscapeRoom(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'penaltySeconds', 'allowStudySheet', 'customHeroImageUrl', 'rooms', 'updatedAt'
+        ]);
+
+      allow delete: if isAdmin() && configId == 'main';
+    }
+
+    match /admins/{adminId} {
+      allow get: if isVerified() && isValidAdminId(adminId) && request.auth.uid == adminId;
+      allow list, create, update, delete: if false;
+    }
+  }
+}
