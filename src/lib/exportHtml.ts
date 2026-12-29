@@ -465,16 +465,18 @@ function buildStandaloneHtmlDocument(payload: ExportBundlePayload): string {
       font-family: var(--font-mono); font-weight: 700; font-size: 15px;
       background: rgba(20,12,31,0.92); border: 2px solid var(--gold); color: var(--gold);
       box-shadow: 0 8px 24px rgba(13,9,20,0.85);
-      transition: transform .15s ease, background .15s ease, color .15s ease;
+      transition: transform .2s ease, background .2s ease, color .2s ease, box-shadow .2s ease;
     }
     .hotspot-btn:hover .hotspot-circle {
       transform: scale(1.1); background: var(--gold); color: #140c1f;
+      box-shadow: 0 0 20px 6px rgba(255,209,102,0.48), 0 8px 24px rgba(13,9,20,0.85);
     }
     .hotspot-circle.solved {
       background: #10b981; border-color: #fff; color: #071f15;
     }
     .hotspot-btn:hover .hotspot-circle.solved {
       background: #10b981; color: #071f15;
+      box-shadow: 0 0 18px 5px rgba(52,211,153,0.42), 0 8px 24px rgba(13,9,20,0.85);
     }
     .hotspot-label {
       margin-top: 6px; padding: 2px 10px; border-radius: 6px;
@@ -1873,7 +1875,7 @@ function buildStandaloneHtmlDocument(payload: ExportBundlePayload): string {
                 Sound.roomCleared();
                 state.showClearedBanner = true;
                 if (clearedTimer) clearTimeout(clearedTimer);
-                clearedTimer = setTimeout(function () { state.showClearedBanner = false; render(); }, 3400);
+                clearedTimer = setTimeout(function () { state.showClearedBanner = false; render(); }, 5400);
               } else {
                 Sound.correct();
               }

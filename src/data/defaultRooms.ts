@@ -30,12 +30,12 @@ export const DEFAULT_ROOMS: Room[] = [
         question:
           'Che differenza c’è tra una rete LAN (Local Area Network) e una WAN (Wide Area Network)?',
         options: [
-          'La LAN funziona solo via cavo e la WAN solo tramite Bluetooth.',
-          'La LAN è gestita dall’ISP globale, mentre la WAN non usa indirizzi IP.',
-          'La LAN collega dispositivi vicini (casa, scuola, ufficio); la WAN collega reti locali distanti su scala geografica, come Internet.',
-          'Sono due sinonimi che indicano la stessa rete domestica.',
+          'Una LAN collega dispositivi vicini (casa, scuola, ufficio); una WAN collega reti locali distanti su scala geografica, come internet.',
+          'Una LAN utilizza esclusivamente collegamenti senza fili (Wi-Fi) e indirizzi IP pubblici, mentre una WAN funziona solo tramite cavi in fibra ottica dedicati a un singolo edificio.',
+          'Una LAN è generalmente una rete ad anello riservata ai server cloud e i dispositivi vicini, mentre una WAN è una rete punto-punto usata soltanto per collegare dispositivi a internet.',
+          'Una LAN indica una rete domestica e opera solo al livello fisico del modello OSI, mentre una WAN una rete geografica che non include sottoreti private.',
         ],
-        correctIndex: 2,
+        correctIndex: 0,
         acceptedAnswers: [],
         hint: 'Pensa alle parole inglesi Local (locale, un singolo edificio) e Wide (ampia, geografica).',
         explanation:

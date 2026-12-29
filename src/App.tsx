@@ -4,7 +4,7 @@
  */
 
 import { onAuthStateChanged, User } from 'firebase/auth';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ChallengeModal } from './components/ChallengeModal';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { PenaltyOverlay } from './components/PenaltyOverlay';
@@ -88,7 +88,16 @@ function EscapeRoomApp() {
   const [activeChallengeId, setActiveChallengeId] = useState<string | null>(null);
   const [justPenalizedChallengeId, setJustPenalizedChallengeId] = useState<string | null>(null);
   const [showClearedBanner, setShowClearedBanner] = useState(false);
+  const clearedBannerTimerRef = useRef<number | null>(null);
   const [studySheetOpen, setStudySheetOpen] = useState(false);
+
+  useEffect(() => {
+    return () => {
+      if (clearedBannerTimerRef.current !== null) {
+        window.clearTimeout(clearedBannerTimerRef.current);
+      }
+    };
+  }, []);
 
   const [penaltyEndsAt, setPenaltyEndsAt] = useState<number | null>(() => {
     try {
@@ -348,7 +357,13 @@ function EscapeRoomApp() {
     if (roomNowCleared) {
       sound.playRoomCleared();
       setShowClearedBanner(true);
-      window.setTimeout(() => setShowClearedBanner(false), 2800);
+      if (clearedBannerTimerRef.current !== null) {
+        window.clearTimeout(clearedBannerTimerRef.current);
+      }
+      clearedBannerTimerRef.current = window.setTimeout(() => {
+        clearedBannerTimerRef.current = null;
+        setShowClearedBanner(false);
+      }, 4800);
     } else {
       sound.playCorrect();
     }
@@ -564,6 +579,25 @@ function EscapeRoomApp() {
           authReady={authReady}
           onPreviewConfig={handlePreviewConfig}
           onSessionPublished={handleSessionPublished}
+          onDefaultsSaved={(savedDefaults) => {
+            setConfig((prev) => {
+              if (prev.id !== 'default') return prev;
+              const prevBgByRoom = new Map(
+                prev.rooms.map((r) => [r.id, r.customImageUrl || '']),
+              );
+              return {
+                ...prev,
+                title: savedDefaults.title,
+                subtitle: savedDefaults.subtitle,
+                penaltySeconds: savedDefaults.penaltySeconds,
+                allowStudySheet: savedDefaults.allowStudySheet,
+                rooms: savedDefaults.rooms.map((r) => {
+                  const keptBg = prevBgByRoom.get(r.id);
+                  return keptBg ? { ...r, customImageUrl: keptBg } : r;
+                }),
+              };
+            });
+          }}
           onBackgroundChanged={(sessionId, slotId, imageUrl, appliedGlobally) => {
             setConfig((prev) => {
               const matches = prev.id === sessionId || (appliedGlobally && prev.id === 'default');

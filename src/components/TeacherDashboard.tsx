@@ -7,6 +7,7 @@ import {
   Download,
   Eye,
   Images,
+  KeyRound,
   ListChecks,
   LogIn,
   LogOut,
@@ -16,7 +17,7 @@ import {
   Trash2,
   Upload,
 } from 'lucide-react';
-import { ChangeEvent, PointerEvent, useEffect, useRef, useState } from 'react';
+import { ChangeEvent, FormEvent, PointerEvent, useEffect, useRef, useState } from 'react';
 import { cloneDefaultRooms, DEFAULT_CONFIG, DEFAULT_ROOMS } from '../data/defaultRooms';
 import { auth, googleProvider } from '../lib/firebase';
 import { downloadCompleteProjectHtml } from '../lib/exportHtml';
@@ -56,6 +57,7 @@ interface TeacherDashboardProps {
   authReady: boolean;
   onPreviewConfig: (config: EscapeRoomConfig) => void;
   onSessionPublished: (config: EscapeRoomConfig) => void;
+  onDefaultsSaved?: (config: EscapeRoomConfig) => void;
   onBackgroundChanged: (
     sessionId: string,
     slotId: string,
@@ -110,6 +112,7 @@ export function TeacherDashboard({
   authReady,
   onPreviewConfig,
   onSessionPublished,
+  onDefaultsSaved,
   onBackgroundChanged,
 }: TeacherDashboardProps) {
   const [sessions, setSessions] = useState<EscapeRoomConfig[]>([]);
@@ -138,17 +141,49 @@ export function TeacherDashboard({
   const [confirmDelete, setConfirmDelete] = useState(false);
   const [busySlots, setBusySlots] = useState<Record<string, boolean>>({});
 
+  const [pinToken, setPinToken] = useState<string | null>(null);
+  const [pinStatus, setPinStatus] = useState<'loading' | 'env' | 'claimed' | 'unset' | 'error'>(
+    'loading',
+  );
+  const [pinInput, setPinInput] = useState('');
+  const [pinSubmitting, setPinSubmitting] = useState(false);
+  const [pinError, setPinError] = useState('');
+
   const slotFileInputRef = useRef<HTMLInputElement | null>(null);
   const pendingSlotTargetRef = useRef<string>(HERO_BG_SLOT);
   const draggingPlacementRef = useRef(false);
 
   const uid = user?.uid ?? null;
+  const isPinMode = Boolean(!uid && pinToken);
   const isAdmin = Boolean(
     user?.emailVerified && user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase(),
   );
 
+  // Check whether the server has TEACHER_PIN configured or already claimed for this session
   useEffect(() => {
-    if (!authReady || !uid) {
+    if (uid) return;
+    let cancelled = false;
+    fetch('/api/teacher/pin-status', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) throw new Error('status');
+        const data = (await res.json()) as { mode?: 'env' | 'claimed' | 'unset' };
+        if (cancelled) return;
+        setPinStatus(
+          data.mode === 'env' || data.mode === 'claimed' || data.mode === 'unset'
+            ? data.mode
+            : 'error',
+        );
+      })
+      .catch(() => {
+        if (!cancelled) setPinStatus('error');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [uid]);
+
+  useEffect(() => {
+    if (!authReady || (!uid && !pinToken)) {
       setSessions([]);
       setSavedIds(new Set());
       setGlobalMaster(null);
@@ -166,7 +201,7 @@ export function TeacherDashboard({
 
     const fallbackMaster: EscapeRoomConfig = {
       id: 'default',
-      ownerId: uid,
+      ownerId: uid ?? 'pin-local',
       title: DEFAULT_CONFIG.title,
       subtitle: DEFAULT_CONFIG.subtitle,
       penaltySeconds: DEFAULT_CONFIG.penaltySeconds,
@@ -175,6 +210,43 @@ export function TeacherDashboard({
       rooms: cloneDefaultRooms(),
     };
     const defaultRoomIds = fallbackMaster.rooms.map((r) => r.id);
+
+    if (!uid && pinToken) {
+      Promise.all([
+        fetchGlobalDefaultBackgrounds(defaultRoomIds).catch(() => ({})),
+        fetchGlobalMasterConfig(fallbackMaster).catch(() => ({
+          config: fallbackMaster,
+          hasCustomMaster: false,
+        })),
+      ])
+        .then(([fetchedGlobal, masterRes]) => {
+          if (cancelled) return;
+          setGlobalBgs(fetchedGlobal);
+          setGlobalMaster(masterRes.config);
+          setHasCustomMaster(masterRes.hasCustomMaster);
+          const freshCurrent = makeDraftConfig('pin-local', '', fetchedGlobal, masterRes.config);
+          setSessions([freshCurrent]);
+          setSavedIds(new Set());
+          setDraft(structuredClone(freshCurrent));
+          setDirty(false);
+          setPendingBgSlots(new Set());
+          setPendingResetAllBgs(false);
+          setActiveRoomIdx(0);
+          setActiveChallengeIdx(0);
+        })
+        .finally(() => {
+          if (!cancelled) setLoading(false);
+        });
+
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    if (!uid) {
+      setLoading(false);
+      return;
+    }
 
     Promise.all([
       listTeacherEscapeRooms(uid),
@@ -238,7 +310,7 @@ export function TeacherDashboard({
     return () => {
       cancelled = true;
     };
-  }, [authReady, uid]);
+  }, [authReady, uid, pinToken]);
 
   const handleSignIn = async () => {
     setAuthError('');
@@ -248,14 +320,68 @@ export function TeacherDashboard({
       const code = (err as { code?: string })?.code ?? '';
       if (code !== 'auth/popup-closed-by-user') {
         setAuthError(
-          'Accesso con Google non riuscito. Verifica che i popup siano consentiti nel browser.',
+          'Accesso con Google non riuscito. Verifica che i popup siano consentiti nel browser, oppure entra con il PIN docente.',
         );
       }
     }
   };
 
+  const handlePinSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    const cleaned = pinInput.trim();
+    if (cleaned.length < 4) {
+      setPinError('Inserisci un PIN valido (almeno 4 caratteri).');
+      return;
+    }
+    setPinSubmitting(true);
+    setPinError('');
+    try {
+      const endpoint =
+        pinStatus === 'unset' ? '/api/teacher/pin-setup' : '/api/teacher/verify-pin';
+      const res = await fetch(endpoint, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pin: cleaned }),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        token?: string;
+        error?: string;
+        mode?: 'env' | 'claimed' | 'unset';
+      };
+      if (!res.ok || !data.token) {
+        if (data.mode === 'unset') {
+          setPinStatus('unset');
+        }
+        setPinError(data.error || 'Accesso con PIN non riuscito.');
+        return;
+      }
+      if (data.mode === 'env' || data.mode === 'claimed') {
+        setPinStatus(data.mode);
+      }
+      setPinInput('');
+      setPinToken(data.token);
+    } catch {
+      setPinError('Impossibile contattare il server per verificare il PIN.');
+    } finally {
+      setPinSubmitting(false);
+    }
+  };
+
   const handleSignOut = async () => {
-    await signOut(auth);
+    const token = pinToken;
+    setPinToken(null);
+    setPinError('');
+    if (token) {
+      void fetch('/api/teacher/logout', {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${token}` },
+      }).catch(() => {
+        // Ignore network errors during logout
+      });
+    }
+    if (user) {
+      await signOut(auth);
+    }
   };
 
   const updateDraft = (updater: (prev: EscapeRoomConfig) => EscapeRoomConfig) => {
@@ -281,8 +407,8 @@ export function TeacherDashboard({
   };
 
   const handleCreateNewSession = () => {
-    if (!uid) return;
-    const fresh = makeDraftConfig(uid, `Edizione ${sessions.length + 1}`, globalBgs, globalMaster);
+    const owner = uid ?? 'pin-local';
+    const fresh = makeDraftConfig(owner, `Edizione ${sessions.length + 1}`, globalBgs, globalMaster);
     setSessions((prev) => [...prev, fresh]);
     setDraft(structuredClone(fresh));
     setDirty(true);
@@ -292,12 +418,121 @@ export function TeacherDashboard({
     setActiveChallengeIdx(0);
     setFeedback({
       kind: 'ok',
-      text: 'Nuova bozza creata a partire dalla configurazione definitiva attuale. Salva per generare un nuovo link.',
+      text: uid
+        ? 'Nuova bozza creata a partire dalla configurazione definitiva attuale. Salva per generare un nuovo link.'
+        : 'Nuova bozza locale creata. Usa Anteprima o esporta il pacchetto HTML/JSON, oppure collega Google per salvare online.',
     });
   };
 
+  const handleSaveToRepository = async () => {
+    if (!draft) return;
+    if (!pinToken) {
+      setFeedback({
+        kind: 'err',
+        text: 'Per salvare direttamente nella repository (src/data/defaultRooms.ts) accedi prima con il PIN docente.',
+      });
+      return;
+    }
+    setSaving(true);
+    setFeedback(null);
+    try {
+      const payload = {
+        title: draft.title,
+        subtitle: draft.subtitle,
+        penaltySeconds: draft.penaltySeconds,
+        allowStudySheet: draft.allowStudySheet,
+        rooms: draft.rooms.map((r) => ({
+          id: r.id,
+          title: r.title,
+          location: r.location,
+          topic: r.topic,
+          intro: r.intro,
+          imageKey: r.imageKey,
+          ...(typeof r.headerX === 'number' ? { headerX: r.headerX } : {}),
+          ...(typeof r.headerY === 'number' ? { headerY: r.headerY } : {}),
+          challenges: r.challenges.map((ch) => ({
+            id: ch.id,
+            label: ch.label,
+            type: ch.type,
+            question: ch.question,
+            options: ch.options,
+            correctIndex: ch.correctIndex,
+            acceptedAnswers: ch.acceptedAnswers,
+            hint: ch.hint,
+            explanation: ch.explanation,
+            x: ch.x,
+            y: ch.y,
+          })),
+        })),
+      };
+
+      const res = await fetch('/api/teacher/save-defaults', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          Authorization: `Bearer ${pinToken}`,
+        },
+        body: JSON.stringify(payload),
+      });
+      const data = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        error?: string;
+        config?: {
+          title: string;
+          subtitle: string;
+          penaltySeconds: number;
+          allowStudySheet: boolean;
+        };
+        rooms?: EscapeRoomConfig['rooms'];
+      };
+
+      if (res.status === 401) {
+        setPinToken(null);
+        setPinError(data.error || 'Sessione PIN scaduta. Inserisci di nuovo il PIN docente.');
+        return;
+      }
+      if (!res.ok || !data.ok || !data.config || !Array.isArray(data.rooms)) {
+        setFeedback({
+          kind: 'err',
+          text: data.error || 'Impossibile salvare le domande nella repository.',
+        });
+        return;
+      }
+
+      const savedDefaults: EscapeRoomConfig = {
+        id: 'default',
+        ownerId: '',
+        title: data.config.title,
+        subtitle: data.config.subtitle,
+        penaltySeconds: data.config.penaltySeconds,
+        allowStudySheet: data.config.allowStudySheet,
+        rooms: data.rooms,
+      };
+      setGlobalMaster(structuredClone(savedDefaults));
+      setDirty(false);
+      onDefaultsSaved?.(savedDefaults);
+      setFeedback({
+        kind: 'ok',
+        text: hasCustomMaster
+          ? 'Domande salvate definitivamente in src/data/defaultRooms.ts. Nota: esiste anche una configurazione cloud su Firestore che ha priorità finché non viene aggiornata con Google.'
+          : 'Domande e impostazioni salvate definitivamente nella repository (src/data/defaultRooms.ts).',
+      });
+    } catch {
+      setFeedback({
+        kind: 'err',
+        text: 'Errore di connessione durante il salvataggio nella repository.',
+      });
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleSave = async () => {
-    if (!draft || !uid) return;
+    if (!draft) return;
+    if (!uid) {
+      await handleSaveToRepository();
+      return;
+    }
     setSaving(true);
     setFeedback(null);
     try {
@@ -595,7 +830,7 @@ export function TeacherDashboard({
   const handleSlotFileSelected = async (e: ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    if (!file || !draft || !uid) return;
+    if (!file || !draft || (!uid && !pinToken)) return;
 
     const slotId = pendingSlotTargetRef.current;
     const sessionId = draft.id;
@@ -611,7 +846,7 @@ export function TeacherDashboard({
         maxChars: 420_000,
       });
 
-      if (editionIsPublished || isAdmin) {
+      if (uid && (editionIsPublished || isAdmin)) {
         await saveStageBackground({
           sessionId: editionIsPublished ? sessionId : null,
           ownerId: draft.ownerId || uid,
@@ -627,15 +862,16 @@ export function TeacherDashboard({
 
       applySlotUrlLocally(sessionId, slotId, dataUrl);
       setPendingResetAllBgs(false);
-      if (!editionIsPublished) {
+      if (!editionIsPublished || !uid) {
         setPendingBgSlots((prev) => new Set(prev).add(slotId));
         setDirty(true);
       }
 
       setFeedback({
         kind: 'ok',
-        text:
-          editionIsPublished || isAdmin
+        text: !uid
+          ? `Sfondo di ${label} applicato alla bozza locale (visibile in Anteprima ed export HTML). Collega Google per salvarlo online.`
+          : editionIsPublished || isAdmin
             ? `Sfondo di ${label} sostituito definitivamente.`
             : `Nuovo sfondo pronto per ${label}. Clicca "Salva e crea link" per renderlo definitivo.`,
       });
@@ -654,7 +890,7 @@ export function TeacherDashboard({
   };
 
   const handleRestoreBackground = async (slotId: string) => {
-    if (!draft || !uid) return;
+    if (!draft || (!uid && !pinToken)) return;
     const sessionId = draft.id;
     const editionIsPublished = savedIds.has(sessionId);
     const label = getSlotDisplayName(slotId, draft);
@@ -662,7 +898,7 @@ export function TeacherDashboard({
     setBusySlots((prev) => ({ ...prev, [slotId]: true }));
     setFeedback(null);
     try {
-      if (editionIsPublished || isAdmin) {
+      if (uid && (editionIsPublished || isAdmin)) {
         await removeStageBackground({
           sessionId: editionIsPublished ? sessionId : null,
           slotId,
@@ -679,13 +915,15 @@ export function TeacherDashboard({
       }
 
       applySlotUrlLocally(sessionId, slotId, '');
-      if (!editionIsPublished) {
+      if (!editionIsPublished || !uid) {
         setPendingBgSlots((prev) => new Set(prev).add(slotId));
         setDirty(true);
       }
       setFeedback({
         kind: 'ok',
-        text: `Sfondo predefinito ripristinato per ${label}.`,
+        text: !uid
+          ? `Sfondo predefinito ripristinato nella bozza locale per ${label}.`
+          : `Sfondo predefinito ripristinato per ${label}.`,
       });
     } catch {
       setFeedback({
@@ -829,7 +1067,7 @@ export function TeacherDashboard({
     );
   }
 
-  if (!user) {
+  if (!user && !pinToken) {
     return (
       <main className="min-h-screen bg-[#0d0914] pt-28 pb-16 px-6 flex items-center justify-center">
         <div className="max-w-md w-full bg-[#161024] border border-white/12 rounded-2xl p-8 space-y-6">
@@ -838,10 +1076,65 @@ export function TeacherDashboard({
               Area docente
             </h1>
             <p className="text-sm leading-relaxed text-[#d9cbe6]">
-              Accedi con il tuo account Google per personalizzare stage, domande, risposte, indizi
-              e durata della penalità. Le modifiche salvate sono subito visibili agli studenti che
-              aprono il link condiviso.
+              Inserisci il PIN docente per aprire l’editor, oppure accedi con il tuo account Google
+              per salvare e pubblicare online le modifiche.
             </p>
+          </div>
+
+          <form onSubmit={(e) => void handlePinSubmit(e)} className="space-y-3">
+            <label
+              htmlFor="teacher-pin-input"
+              className="block text-xs font-semibold uppercase tracking-wider text-[#ffd166]"
+            >
+              {pinStatus === 'unset' ? 'Configura il PIN docente (primo accesso)' : 'PIN docente'}
+            </label>
+            <input
+              id="teacher-pin-input"
+              type="password"
+              inputMode="numeric"
+              autoComplete="one-time-code"
+              value={pinInput}
+              onChange={(e) => {
+                setPinInput(e.target.value);
+                if (pinError) setPinError('');
+              }}
+              placeholder={pinStatus === 'unset' ? 'Scegli il PIN (min. 4 caratteri)' : 'Inserisci il PIN'}
+              className="w-full h-12 px-4 rounded-xl bg-[#0d0914] border border-white/20 text-white placeholder:text-white/40 text-base tracking-[0.2em] font-mono focus:outline-none focus:border-[#ffd166]"
+            />
+
+            {pinStatus === 'unset' && (
+              <p className="text-xs text-[#cfc3e3] leading-relaxed">
+                Nessun PIN salvato in ambiente: impostalo ora per questa sessione (per renderlo
+                permanente imposta la variabile <span className="font-mono text-[#ffd166]">TEACHER_PIN</span>).
+              </p>
+            )}
+
+            {pinError && (
+              <p className="text-sm text-[#ff9bb8] bg-[#ff4f9a]/12 border border-[#ff4f9a]/35 rounded-xl px-4 py-2.5">
+                {pinError}
+              </p>
+            )}
+
+            <button
+              type="submit"
+              disabled={pinSubmitting || pinStatus === 'loading'}
+              className="w-full inline-flex items-center justify-center gap-2.5 h-12 px-6 rounded-xl bg-gradient-to-r from-[#ffd166] via-[#ff8c69] to-[#ff5c97] hover:brightness-110 disabled:opacity-50 text-[#140c1f] font-bold text-sm sm:text-base transition-all cursor-pointer"
+            >
+              <KeyRound className="w-4 h-4" aria-hidden="true" />
+              <span>
+                {pinSubmitting
+                  ? 'Verifica in corso…'
+                  : pinStatus === 'unset'
+                    ? 'Salva PIN ed entra'
+                    : 'Entra con PIN'}
+              </span>
+            </button>
+          </form>
+
+          <div className="flex items-center gap-3 text-xs text-[#b7a9ce]" aria-hidden="true">
+            <span className="flex-1 h-px bg-white/12" />
+            <span>oppure</span>
+            <span className="flex-1 h-px bg-white/12" />
           </div>
 
           {authError && (
@@ -853,10 +1146,10 @@ export function TeacherDashboard({
           <button
             type="button"
             onClick={handleSignIn}
-            className="w-full inline-flex items-center justify-center gap-2.5 h-12 px-6 rounded-xl bg-gradient-to-r from-[#ffd166] via-[#ff8c69] to-[#ff5c97] hover:brightness-110 text-[#140c1f] font-bold text-sm sm:text-base transition-all cursor-pointer"
+            className="w-full inline-flex items-center justify-center gap-2.5 h-11 px-6 rounded-xl bg-white/[0.07] hover:bg-white/[0.14] border border-white/18 text-white font-semibold text-sm transition-all cursor-pointer"
           >
             <LogIn className="w-4 h-4" aria-hidden="true" />
-            <span>Accedi con Google</span>
+            <span>Accedi con Google (salvataggio cloud)</span>
           </button>
 
           <p className="text-xs text-[#b7a9ce] leading-relaxed">
@@ -888,7 +1181,7 @@ export function TeacherDashboard({
         <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-5 pb-6 border-b border-white/12">
           <div className="space-y-1.5">
             <p className="text-xs sm:text-sm text-[#cfc3e3]">
-              Docente: {user.displayName || user.email}
+              Docente: {user ? user.displayName || user.email : 'Accesso con PIN'}
               {dirty && (
                 <>
                   <span aria-hidden="true"> · </span>
@@ -937,16 +1230,18 @@ export function TeacherDashboard({
             <button
               type="button"
               disabled={saving}
-              onClick={handleSave}
+              onClick={() => void handleSave()}
               className="inline-flex items-center gap-2 h-10 px-5 rounded-lg bg-gradient-to-r from-[#ffd166] via-[#ff8c69] to-[#ff5c97] hover:brightness-110 disabled:opacity-50 text-[#140c1f] font-bold text-sm cursor-pointer whitespace-nowrap"
             >
               <Save className="w-4 h-4" aria-hidden="true" />
               <span>
                 {saving
                   ? 'Salvataggio…'
-                  : isPublished
-                    ? 'Salva modifiche'
-                    : 'Salva e crea link'}
+                  : isPinMode
+                    ? 'Salva nella repository'
+                    : isPublished
+                      ? 'Salva modifiche'
+                      : 'Salva e crea link'}
               </span>
             </button>
 
@@ -960,6 +1255,26 @@ export function TeacherDashboard({
             </button>
           </div>
         </div>
+
+        {/* PIN-only mode banner explaining repository save & optional Google cloud link */}
+        {isPinMode && (
+          <div className="rounded-2xl px-5 py-4 bg-[#ffd166]/10 border border-[#ffd166]/35 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <p className="text-xs sm:text-sm text-[#fff1cc]">
+              Accesso eseguito tramite PIN: clicca <strong>Salva nella repository</strong> per
+              aggiornare definitivamente domande, opzioni, indizi e posizioni in{' '}
+              <span className="font-mono">src/data/defaultRooms.ts</span>. Per sfondi personalizzati
+              e link condivisibili online su Firestore puoi collegare anche il tuo account Google.
+            </p>
+            <button
+              type="button"
+              onClick={handleSignIn}
+              className="inline-flex items-center justify-center gap-2 h-9 px-4 rounded-lg bg-[#ffd166] hover:brightness-105 text-[#140c1f] font-bold text-xs sm:text-sm cursor-pointer whitespace-nowrap shrink-0"
+            >
+              <LogIn className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>Collega Google</span>
+            </button>
+          </div>
+        )}
 
         {/* Status feedback */}
         {feedback && (

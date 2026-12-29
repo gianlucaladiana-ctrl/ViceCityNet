@@ -160,10 +160,16 @@ export function RoomScene({
                     />
                   )}
                   <span
-                    className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center font-mono font-bold text-sm sm:text-base border-2 shadow-[0_8px_24px_rgba(13,9,20,0.85)] transition-transform duration-150 group-hover:scale-110 group-focus-visible:scale-110 group-focus-visible:ring-4 group-focus-visible:ring-[#ffd166]/60 ${
+                    aria-hidden="true"
+                    className={`pointer-events-none absolute -inset-1.5 rounded-full blur-md opacity-0 group-hover:opacity-100 group-focus-visible:opacity-100 transition-opacity duration-200 ${
+                      solved ? 'bg-emerald-400/45' : 'bg-[#ffd166]/50'
+                    }`}
+                  />
+                  <span
+                    className={`relative w-11 h-11 sm:w-12 sm:h-12 rounded-full flex items-center justify-center font-mono font-bold text-sm sm:text-base border-2 shadow-[0_8px_24px_rgba(13,9,20,0.85)] transition-all duration-200 group-hover:scale-110 group-focus-visible:scale-110 group-focus-visible:ring-4 group-focus-visible:ring-[#ffd166]/60 ${
                       solved
-                        ? 'bg-emerald-500 border-white text-[#071f15]'
-                        : 'bg-[#140c1f]/92 border-[#ffd166] text-[#ffd166] group-hover:bg-[#ffd166] group-hover:text-[#140c1f]'
+                        ? 'bg-emerald-500 border-white text-[#071f15] group-hover:shadow-[0_0_18px_4px_rgba(52,211,153,0.42),0_8px_24px_rgba(13,9,20,0.85)]'
+                        : 'bg-[#140c1f]/92 border-[#ffd166] text-[#ffd166] group-hover:bg-[#ffd166] group-hover:text-[#140c1f] group-hover:shadow-[0_0_20px_5px_rgba(255,209,102,0.48),0_8px_24px_rgba(13,9,20,0.85)]'
                     }`}
                   >
                     {solved ? (
